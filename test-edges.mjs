@@ -224,8 +224,8 @@ try {
     assert.equal(r1.stop, "tool_use")
     const use = r1.content.find((block) => block.type === "tool_use")
 
-    // Ordinary user text alongside a live tool_result is refused with 400
-    // and leaves the turn alive so the real tool_result can still succeed.
+    // Ordinary user text alongside a live tool_result is delivered with
+    // the results, marked as a user message (v8), not refused with 400.
     const bad = await call({ system, tools: [echoTool], messages: [
       first,
       { role: "assistant", content: r1.content },
@@ -234,8 +234,8 @@ try {
         { type: "text", text: "also do something else right now" },
       ] },
     ] })
-    assert.equal(bad.status, 400, JSON.stringify(bad))
-    assert.match(bad.error.error.message, /text beside a live tool_result/)
+    assert.equal(bad.status, 200, JSON.stringify(bad))
+    assert.match(JSON.stringify(lastOutput()), /also do something else right now/)
 
     const r2 = await call({ system, tools: [echoTool], messages: [
       first,
