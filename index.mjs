@@ -1053,6 +1053,8 @@ function extractToolResults(body) {
 // after a tool result when its dynamic tool catalog changes.
 function withContextNotices(results, body) {
   const notices = []
+  const deferred = [] // v8: user text sent beside a live tool_result is
+  // delivered with the results instead of rejected (see below).
   let seenResult = false
   const contextNotice = /<system-update(?:\s[^>]*)?>[\s\S]*?<\/system-update>|(?:\[SYSTEM NOTIFICATION - NOT USER INPUT\][^<]*)?<task-notification>[\s\S]*?<\/task-notification>/g
   for (const message of trailingMessages(body).messages) {
@@ -1064,22 +1066,29 @@ function withContextNotices(results, body) {
       }
       const text = blockText(block)
       if (!seenResult && text.trim()) {
-        throw new UnsupportedContent("text beside a live tool_result; send it after the tool response completes")
+        deferred.push(text.trim())
+        continue
       }
       notices.push(...Array.from(text.matchAll(contextNotice), match => match[0]))
       const rest = text.replace(contextNotice, "").replace(/<\/?system-reminder(?:\s[^>]*)?>/g, "").trim()
       if (/The user sent (?:a new message while you were working|the following message):/.test(rest) ||
         (rest && !/^(?:<total_tokens>[^<]*<\/total_tokens>|Token usage: \S+; \S+ remaining)$/.test(rest) &&
         !/^[A-Z][A-Za-z]+(?::\S+)? hook (?:additional context|success|blocking error(?: from command)?|stopped continuation|feedback):/.test(rest))) {
-        throw new UnsupportedContent("text beside a live tool_result; send it after the tool response completes")
+        deferred.push(rest)
       }
     }
   }
-  if (!notices.length) return results
+  if (!notices.length && !deferred.length) return results
+  const extra = []
+  if (notices.length) extra.push({ type: "text", text: `<system-reminder>\n${notices.join("\n\n")}\n</system-reminder>` })
+  // v8: the client could not wait for the tool response to finish before
+  // sending this user text, so deliver it now, marked as a user message,
+  // appended to the last tool result (the same channel as the notices).
+  if (deferred.length) extra.push({ type: "text", text: `[user message sent while tool results were being delivered]\n${deferred.join("\n\n")}` })
   const last = results.at(-1)
   return [...results.slice(0, -1), { ...last, result: {
     ...last.result,
-    content: [...last.result.content, { type: "text", text: `<system-reminder>\n${notices.join("\n\n")}\n</system-reminder>` }],
+    content: [...last.result.content, ...extra],
   } }]
 }
 
