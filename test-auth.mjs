@@ -31,7 +31,7 @@ function setup(mode = "success", extra = {}, hooks = {}) {
       const probeEnv = { ...env }
       if (browserOnly) delete probeEnv.META_API_KEY
       try {
-        const p = await exec(bin, ["usage"], { cwd: dir, env: probeEnv, timeout: 3000 })
+        const p = await exec(process.execPath, [bin, "usage"], { cwd: dir, env: probeEnv, timeout: 3000 })
         return { code: 0, ...p }
       } catch (e) { return { code: e.code, stdout: e.stdout, stderr: e.stderr } }
     },

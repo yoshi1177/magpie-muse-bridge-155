@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process"
+﻿import { spawn } from "node:child_process"
 import { Connection, MuseServeChild, MspError, ProtocolError, checkServedFingerprint } from "@muse-code/sdk"
 
-const SDK_VERSION = "1.4.14"
+const SDK_VERSION = "1.5.5"
 const START_TIMEOUT_MS = 30_000
 const SHUTDOWN_TIMEOUT_MS = 3_000
 
@@ -37,7 +37,11 @@ function ownedHandshake(options, ownChild) {
     museBin: options.command, args: options.args, cwd: options.cwd, env: options.env,
     shutdownTimeoutMs: SHUTDOWN_TIMEOUT_MS, onStderr: options.onStderr,
     spawnFn(command, args, spawnOptions) {
-      native = spawn(command, args, spawnOptions)
+      // Windows cannot spawn a .mjs/.js file directly (spawn EFTYPE); run
+      // script hosts (the test fixture, or a script MUSE_PATH) via Node.
+      native = /\.(mjs|cjs|js)$/i.test(command)
+        ? spawn(process.execPath, [command, ...args], spawnOptions)
+        : spawn(command, args, spawnOptions)
       ownChild(native, spawnOptions.detached === true)
       return native
     },
@@ -131,7 +135,7 @@ export class MuseSdkRuntime {
   }
 
   async openHost() {
-    const args = ["serve", "--preset", "empty", "--disable-request-user-input", "--contributor-mode", "off"]
+    const args = ["serve", "--preset", "empty", "--disable-request-user-input", "--contributor-mode", "off", "--trust-workspace"]
     args.push("--provider", "meta", "--model", this.options.model)
     // Main tool presets do not disable reminder child inference. The official
     // SDK's real-host tests use this empty roster for a single agent loop.

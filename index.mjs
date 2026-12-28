@@ -55,20 +55,53 @@ function positiveTimeout(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
+function resolveMuseCandidate(candidate) {
+  try {
+    if (!fs.statSync(candidate).isFile()) return null
+  } catch { return null }
+  if (/\.(cmd|bat)$/i.test(candidate)) {
+    // Windows: muse.cmd is a launcher shim and Node cannot spawn .cmd
+    // directly. The real program sits beside it as muse-bin-<version>.exe.
+    try {
+      const dir = path.dirname(candidate)
+      const bins = fs.readdirSync(dir)
+        .filter((name) => /^muse-bin-.*\.exe$/i.test(name))
+        .map((name) => path.join(dir, name))
+        .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
+      if (bins.length) return bins[0]
+    } catch {}
+    return null
+  }
+  return candidate
+}
+
+function spawnMuse(file, args, opts) {
+  return /\.(mjs|cjs|js)$/i.test(file)
+    ? spawn(process.execPath, [file, ...args], opts)
+    : spawn(file, args, opts)
+}
+
 function findMuse() {
   if (cachedMusePath) return cachedMusePath
   const candidates = []
   if (process.env.MUSE_PATH) candidates.push(process.env.MUSE_PATH)
+  const names = process.platform === "win32" ? ["muse.exe", "muse.cmd", "muse"] : ["muse"]
   for (const dir of (process.env.PATH || "").split(path.delimiter)) {
-    if (dir) candidates.push(path.join(dir, "muse"))
+    if (dir) for (const name of names) candidates.push(path.join(dir, name))
+  }
+  if (process.platform === "win32") {
+    const dirs = [process.env.MUSE_INSTALL_DIR,
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "muse")]
+    for (const dir of dirs) if (dir) for (const name of names) candidates.push(path.join(dir, name))
   }
   candidates.push(path.join(os.homedir(), ".local", "bin", "muse"), "/usr/local/bin/muse", "/opt/homebrew/bin/muse")
   for (const candidate of candidates) {
+    const resolved = resolveMuseCandidate(candidate)
+    if (!resolved) continue
     try {
-      fs.accessSync(candidate, fs.constants.X_OK)
-      if (!fs.statSync(candidate).isFile()) continue
-      cachedMusePath = candidate
-      return candidate
+      fs.accessSync(resolved, fs.constants.X_OK)
+      cachedMusePath = resolved
+      return resolved
     } catch {}
   }
   return null
@@ -99,7 +132,13 @@ function linkAuth(configHome) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const link = path.join(dir, "auth.json")
   try { fs.rmSync(link, { force: true }) } catch {}
-  fs.symlinkSync(realAuthPath(), link)
+  const target = realAuthPath()
+  try { fs.symlinkSync(target, link); return } catch {}
+  // Windows without Developer Mode cannot symlink files; a hard link keeps
+  // the same live sharing, and a copy is the last resort (syncAuth carries
+  // refreshes back after each turn).
+  try { fs.linkSync(target, link); return } catch {}
+  if (fs.existsSync(target)) fs.copyFileSync(target, link)
 }
 
 // muse may replace auth.json (atomic rename over the symlink) when it rewrites
@@ -159,7 +198,7 @@ function execOnce(file, args, opts = {}) {
   return new Promise((resolve) => {
     let child
     try {
-      child = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], ...opts })
+      child = spawnMuse(file, args, { stdio: ["ignore", "pipe", "pipe"], ...opts })
     } catch (err) {
       resolve({ err, stdout: "", stderr: "", code: null, timedOut: false })
       return
@@ -362,7 +401,7 @@ class Turn {
     if (this.effort) args.push("--reasoning-effort", this.effort)
     for (const file of imageFiles) args.push("--image", file)
 
-    this.child = spawn(this.musePath, args, {
+    this.child = spawnMuse(this.musePath, args, {
       cwd: this.conv.dirs.work,
       stdio: ["ignore", "pipe", "pipe"],
       env: museEnv(this.conv.dirs),
@@ -692,7 +731,8 @@ function writeSettings(conv, withTools) {
           MUSE_BRIDGE_CONTROL_PORT: String(controlServer.address().port),
           MUSE_BRIDGE_TOKEN: conv.token,
         },
-        mode: "required",
+        required: true,
+        framing: "line_delimited_json",
         tool_timeout_sec: Math.ceil(TOOL_RESULT_TIMEOUT_MS / 1000) + 60,
       },
     }

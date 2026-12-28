@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { createInterface } from "node:readline"
+import { fileURLToPath } from "node:url"
 import { EXPECTED_SCHEMA_FINGERPRINT } from "@muse-code/sdk"
 
 if (process.argv.includes("--stubborn-helper")) {
@@ -14,8 +15,8 @@ if (process.argv.includes("--stubborn-helper")) {
   let helper
   async function descendants() {
     if (!process.env.REVIEW_PID_FILE || helper) return
-    helper = spawn(process.execPath, [new URL(import.meta.url).pathname, "--stubborn-helper"], { stdio: ["pipe", "inherit", "inherit"] })
-    const mcp = spawn(process.execPath, [new URL("../../mcp-server.mjs", import.meta.url).pathname], { stdio: ["pipe", "pipe", "inherit"] })
+    helper = spawn(process.execPath, [fileURLToPath(import.meta.url), "--stubborn-helper"], { stdio: ["pipe", "inherit", "inherit"] })
+    const mcp = spawn(process.execPath, [fileURLToPath(new URL("../../mcp-server.mjs", import.meta.url))], { stdio: ["pipe", "pipe", "inherit"] })
     // Exercise a real bridge MCP helper before reporting it ready.
     const ready = new Promise((resolve, reject) => {
       const lines = createInterface({ input: mcp.stdout })

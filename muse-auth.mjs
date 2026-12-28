@@ -1,5 +1,10 @@
 import { spawn } from "node:child_process"
 
+function spawnMuse(file, args, opts) {
+  return /\.(mjs|cjs|js)$/i.test(file)
+    ? spawn(process.execPath, [file, ...args], opts)
+    : spawn(file, args, opts)
+}
 const SUCCESS = { type: "success", key: "muse" }
 const liveLogins = new Set()
 export const isMuseLoginPending = () => liveLogins.size > 0
@@ -97,7 +102,7 @@ export function createMuseAuth({ findMuse, checkSignIn, createLoginContext, befo
     delete env.META_API_KEY
     delete env.MUSE_LOGIN
     let child
-    try { child = spawn(muse, ["login"], { cwd: login.cwd, env, stdio: ["pipe", "pipe", "pipe"] }) }
+    try { child = spawnMuse(muse, ["login"], { cwd: login.cwd, env, stdio: ["pipe", "pipe", "pipe"] }) }
     catch { await login.cleanup(); return rejectAuthorize("Could not start Muse sign-in. Check MUSE_PATH and retry.") }
     liveLogins.add(child)
 
