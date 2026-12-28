@@ -42,3 +42,13 @@ Windows 10. Upstream pins Muse / SDK 1.4.14.
 - Real-host `test-sdk.mjs` against a local fake upstream passes on Windows,
   including the MCP tool round trips, and normal use in VS Code via Magpie
   was confirmed on 2026-12-28.
+
+4. **User text beside a live tool_result is delivered, not rejected (v8)**
+   - Upstream throws `400 text beside a live tool_result` when the client
+     sends user text in the same request as a pending tool_result (for
+     example a steering message typed while a tool runs). The client then
+     retries and fails the request. Now such text is collected and appended
+     to the last tool result, marked
+     `[user message sent while tool results were being delivered]`, so the
+     model receives it in the same turn. Protocol notices keep their
+     existing system-reminder channel.
